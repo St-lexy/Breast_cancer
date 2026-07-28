@@ -130,7 +130,7 @@ and its corresponding **ROI mask** (a shape outlining the lesion boundary) - the
 mask channel is optional here, since not every case has one available.
 
 **On the held-out test set, this model achieved 67% accuracy and an AUC of 0.72.**
-"""[cite: 1]
+"""
 )
 st.warning(
     "⚠️ This is a research/academic prototype, not a validated medical device. "
