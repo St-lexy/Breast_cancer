@@ -2,30 +2,11 @@
 MammoNet Streamlit Demo
 =======================
 A minimal, single-page Streamlit app for demonstrating the MammoNetV2
-breast cancer mammography classifier live (e.g. to a supervisor), without
-building out a full multi-page or explainability-heavy interface.
+breast cancer mammography classifier live.
 
 HOW TO RUN:
-    1. pip install streamlit torch torchvision pillow numpy
-    2. Place your trained checkpoint (best_model.pt, produced by the
-       training script) in the same folder as this file, or update
-       MODEL_PATH below to point at it.
-    3. From a terminal, in this folder, run:
-           streamlit run streamlit_app.py
-       This opens the app in your browser (usually http://localhost:8501).
-
-WHAT IT DOES:
-    - Lets you upload a lesion crop image (required).
-    - Optionally lets you upload its corresponding ROI mask image, since the
-      trained model takes a 2-channel (crop + mask) input. If no mask is
-      uploaded, a blank mask channel is used instead - the same fallback
-      behaviour the training script uses for cases without a usable mask.
-    - Runs the trained MammoNetV2 model and displays the predicted label
-      (Benign / Malignant) with a confidence score.
-
-This is a research/academic demo, not a validated clinical tool - the app
-includes a disclaimer to that effect, and should not be used to make real
-medical decisions.
+    1. pip install streamlit torch torchvision pillow numpy huggingface_hub
+    2. Run: streamlit run streamlit_app.py
 """
 
 import streamlit as st
@@ -34,20 +15,22 @@ import torch.nn as nn
 import torchvision.transforms.functional as TF
 from PIL import Image
 import numpy as np
+from huggingface_hub import hf_hub_download
 
 # ----------------------------------------------------------------------------
 # CONFIGURATION
 # ----------------------------------------------------------------------------
-MODEL_PATH = "best_model.pt"
+REPO_ID = "St0Lexy/breast_model"
+FILENAME = "best_model.pt"  # Update if your weight file in HF has a different name (e.g. pytorch_model.bin)
+
 IMG_SIZE = 224
 CHANNELS = 2
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-DECISION_THRESHOLD = 0.5252  # from the validation ROC curve (Youden's J) - update
-                              # this if you retrain and get a different value
+DECISION_THRESHOLD = 0.5252  # from the validation ROC curve (Youden's J)
 
 
 # ----------------------------------------------------------------------------
-# MODEL DEFINITION (must match the training script exactly)
+# MODEL DEFINITION (must match the training script exactly)[cite: 1]
 # ----------------------------------------------------------------------------
 class ResidualBlock(nn.Module):
     def __init__(self, in_ch, out_ch):
@@ -102,9 +85,11 @@ class MammoNetV2(nn.Module):
 
 
 @st.cache_resource
-def load_model(path):
+def load_model_from_hf(repo_id: str, filename: str):
+    """Downloads model weights from Hugging Face Hub and loads into MammoNetV2."""
+    model_path = hf_hub_download(repo_id=repo_id, filename=filename)
     model = MammoNetV2(in_channels=CHANNELS).to(DEVICE)
-    state_dict = torch.load(path, map_location=DEVICE)
+    state_dict = torch.load(model_path, map_location=DEVICE)
     model.load_state_dict(state_dict)
     model.eval()
     return model
@@ -112,7 +97,7 @@ def load_model(path):
 
 def preprocess(crop_pil, mask_pil):
     """Turn a crop image (and optional mask image) into the 2-channel tensor
-    the model expects, matching the training script's preprocessing."""
+    the model expects, matching the training script's preprocessing."""[cite: 1]
     crop_img = crop_pil.convert("L")
     crop_img = TF.resize(crop_img, [IMG_SIZE, IMG_SIZE])
     crop_t = TF.to_tensor(crop_img)
@@ -124,7 +109,7 @@ def preprocess(crop_pil, mask_pil):
     else:
         mask_t = torch.zeros_like(crop_t)
 
-    image = torch.cat([crop_t, mask_t], dim=0).unsqueeze(0)  # (1, 2, H, W)
+    image = torch.cat([crop_t, mask_t], dim=0).unsqueeze(0)  # (1, 2, H, W)[cite: 1]
     return image.to(DEVICE)
 
 
@@ -145,11 +130,11 @@ and its corresponding **ROI mask** (a shape outlining the lesion boundary) - the
 mask channel is optional here, since not every case has one available.
 
 **On the held-out test set, this model achieved 67% accuracy and an AUC of 0.72.**
-"""
+"""[cite: 1]
 )
 st.warning(
     "⚠️ This is a research/academic prototype, not a validated medical device. "
-    "It should never be used to make real diagnostic or clinical decisions."
+    "It should never be used to make real diagnostic or clinical decisions."[cite: 1]
 )
 
 st.divider()
@@ -158,14 +143,14 @@ st.divider()
 # MODEL LOADING
 # ----------------------------------------------------------------------------
 try:
-    model = load_model(MODEL_PATH)
+    with st.spinner("Fetching model weights from Hugging Face..."):
+        model = load_model_from_hf(REPO_ID, FILENAME)
     model_loaded = True
-except FileNotFoundError:
+except Exception as e:
     model_loaded = False
     st.error(
-        f"Could not find a trained model checkpoint at '{MODEL_PATH}'. "
-        "Place your trained best_model.pt file in the same folder as this "
-        "app, or update MODEL_PATH at the top of the script."
+        f"Failed to load the model from Hugging Face repo '{REPO_ID}'. "
+        f"Please ensure the repository and weight file exist.\n\nError: {e}"
     )
 
 # ----------------------------------------------------------------------------
@@ -190,7 +175,7 @@ if crop_file is not None:
         if mask_pil is not None:
             st.image(mask_pil, caption="ROI mask", use_container_width=True)
         else:
-            st.info("No mask uploaded - using a blank mask channel.")
+            st.info("No mask uploaded - using a blank mask channel.")[cite: 1]
 
     if model_loaded and st.button("Classify", type="primary"):
         with st.spinner("Running MammoNetV2..."):
@@ -213,7 +198,7 @@ if crop_file is not None:
         st.progress(confidence)
         st.caption(
             f"Raw malignancy probability: {probability:.4f}  |  "
-            f"Decision threshold: {DECISION_THRESHOLD:.4f}"
+            f"Decision threshold: {DECISION_THRESHOLD:.4f}"[cite: 1]
         )
 else:
     st.info("Upload a lesion crop image above to get a prediction.")
@@ -221,5 +206,5 @@ else:
 st.divider()
 st.caption(
     "MammoNetV2 - custom residual CNN trained from scratch on the CBIS-DDSM "
-    "mammography dataset. Built as part of a final-year AI project."
+    "mammography dataset. Built as part of a final-year AI project."[cite: 1]
 )
