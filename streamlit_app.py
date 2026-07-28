@@ -30,7 +30,7 @@ DECISION_THRESHOLD = 0.5252  # from the validation ROC curve (Youden's J)
 
 
 # ----------------------------------------------------------------------------
-# MODEL DEFINITION (must match the training script exactly)[cite: 1]
+# MODEL DEFINITION (must match the training script exactly)
 # ----------------------------------------------------------------------------
 class ResidualBlock(nn.Module):
     def __init__(self, in_ch, out_ch):
@@ -40,6 +40,8 @@ class ResidualBlock(nn.Module):
         self.conv2 = nn.Conv2d(out_ch, out_ch, 3, padding=1)
         self.bn2 = nn.BatchNorm2d(out_ch)
         self.relu = nn.ReLU(inplace=True)
+
+        # 1x1 conv to match channel dimensions on the skip path when they differ
         self.skip = nn.Conv2d(in_ch, out_ch, 1) if in_ch != out_ch else nn.Identity()
         self.downsample = nn.Conv2d(out_ch, out_ch, 3, stride=2, padding=1)
         self.downsample_bn = nn.BatchNorm2d(out_ch)
@@ -54,7 +56,7 @@ class ResidualBlock(nn.Module):
 
 
 class MammoNetV2(nn.Module):
-    def __init__(self, in_channels=2):
+    def __init__(self, in_channels=1):
         super().__init__()
         self.stem = nn.Sequential(
             nn.Conv2d(in_channels, 32, kernel_size=3, padding=1),
@@ -65,6 +67,7 @@ class MammoNetV2(nn.Module):
         self.res2 = ResidualBlock(64, 128)
         self.res3 = ResidualBlock(128, 256)
         self.res4 = ResidualBlock(256, 512)
+
         self.gap = nn.AdaptiveAvgPool2d(1)
         self.classifier = nn.Sequential(
             nn.Linear(512, 256),
@@ -81,7 +84,7 @@ class MammoNetV2(nn.Module):
         x = self.res4(x)
         x = self.gap(x)
         x = torch.flatten(x, 1)
-        return self.classifier(x)
+        return self.classifier(x)  # raw logit
 
 
 @st.cache_resource
@@ -206,5 +209,5 @@ else:
 st.divider()
 st.caption(
     "MammoNetV2 - custom residual CNN trained from scratch on the CBIS-DDSM "
-    "mammography dataset. Built as part of a final-year AI project."[cite: 1]
+    "mammography dataset. Built as part of a final-year AI project."
 )
