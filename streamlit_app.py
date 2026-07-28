@@ -24,7 +24,7 @@ REPO_ID = "St0Lexy/breast_model"
 FILENAME = "best_model.pt"  # Update if your weight file in HF has a different name (e.g. pytorch_model.bin)
 
 IMG_SIZE = 224
-CHANNELS = 2
+CHANNELS = 1
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 DECISION_THRESHOLD = 0.5252  # from the validation ROC curve (Youden's J)
 
