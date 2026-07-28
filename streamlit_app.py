@@ -97,7 +97,7 @@ def load_model_from_hf(repo_id: str, filename: str):
 
 def preprocess(crop_pil, mask_pil):
     """Turn a crop image (and optional mask image) into the 2-channel tensor
-    the model expects, matching the training script's preprocessing."""[cite: 1]
+    the model expects, matching the training script's preprocessing."""
     crop_img = crop_pil.convert("L")
     crop_img = TF.resize(crop_img, [IMG_SIZE, IMG_SIZE])
     crop_t = TF.to_tensor(crop_img)
@@ -109,7 +109,7 @@ def preprocess(crop_pil, mask_pil):
     else:
         mask_t = torch.zeros_like(crop_t)
 
-    image = torch.cat([crop_t, mask_t], dim=0).unsqueeze(0)  # (1, 2, H, W)[cite: 1]
+    image = torch.cat([crop_t, mask_t], dim=0).unsqueeze(0)  # (1, 2, H, W)
     return image.to(DEVICE)
 
 
@@ -134,7 +134,7 @@ mask channel is optional here, since not every case has one available.
 )
 st.warning(
     "⚠️ This is a research/academic prototype, not a validated medical device. "
-    "It should never be used to make real diagnostic or clinical decisions."[cite: 1]
+    "It should never be used to make real diagnostic or clinical decisions."
 )
 
 st.divider()
@@ -175,7 +175,7 @@ if crop_file is not None:
         if mask_pil is not None:
             st.image(mask_pil, caption="ROI mask", use_container_width=True)
         else:
-            st.info("No mask uploaded - using a blank mask channel.")[cite: 1]
+            st.info("No mask uploaded - using a blank mask channel.")
 
     if model_loaded and st.button("Classify", type="primary"):
         with st.spinner("Running MammoNetV2..."):
@@ -198,7 +198,7 @@ if crop_file is not None:
         st.progress(confidence)
         st.caption(
             f"Raw malignancy probability: {probability:.4f}  |  "
-            f"Decision threshold: {DECISION_THRESHOLD:.4f}"[cite: 1]
+            f"Decision threshold: {DECISION_THRESHOLD:.4f}"
         )
 else:
     st.info("Upload a lesion crop image above to get a prediction.")
