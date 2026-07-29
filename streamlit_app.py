@@ -2,11 +2,28 @@
 MammoNet Streamlit Demo
 =======================
 A minimal, single-page Streamlit app for demonstrating the MammoNetV2
-breast cancer mammography classifier live.
+breast cancer mammography classifier live (e.g. to a supervisor), without
+building out a full multi-page or explainability-heavy interface.
 
 HOW TO RUN:
-    1. pip install streamlit torch torchvision pillow numpy huggingface_hub
-    2. Run: streamlit run streamlit_app.py
+    1. pip install -r requirements.txt
+    2. From a terminal, in this folder, run:
+           streamlit run streamlit_app.py
+       This opens the app in your browser (usually http://localhost:8501).
+
+WHAT IT DOES:
+    - Automatically fetches weights from Hugging Face Hub (St0Lexy/breast_model).
+    - Lets you upload a lesion crop image (required).
+    - Optionally lets you upload its corresponding ROI mask image, since the
+      trained model takes a 2-channel (crop + mask) input. If no mask is
+      uploaded, a blank mask channel is used instead - the same fallback
+      behaviour the training script uses for cases without a usable mask.
+    - Runs the trained MammoNetV2 model and displays the predicted label
+      (Benign / Malignant) with a confidence score.
+
+This is a research/academic demo, not a validated clinical tool - the app
+includes a disclaimer to that effect, and should not be used to make real
+medical decisions.
 """
 
 import streamlit as st
@@ -21,10 +38,10 @@ from huggingface_hub import hf_hub_download
 # CONFIGURATION
 # ----------------------------------------------------------------------------
 REPO_ID = "St0Lexy/breast_model"
-FILENAME = "best_model.pt"  # Update if your weight file in HF has a different name (e.g. pytorch_model.bin)
+FILENAME = "best_model.pt"
 
 IMG_SIZE = 224
-CHANNELS = 1
+CHANNELS = 2
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 DECISION_THRESHOLD = 0.5252  # from the validation ROC curve (Youden's J)
 
@@ -40,8 +57,6 @@ class ResidualBlock(nn.Module):
         self.conv2 = nn.Conv2d(out_ch, out_ch, 3, padding=1)
         self.bn2 = nn.BatchNorm2d(out_ch)
         self.relu = nn.ReLU(inplace=True)
-
-        # 1x1 conv to match channel dimensions on the skip path when they differ
         self.skip = nn.Conv2d(in_ch, out_ch, 1) if in_ch != out_ch else nn.Identity()
         self.downsample = nn.Conv2d(out_ch, out_ch, 3, stride=2, padding=1)
         self.downsample_bn = nn.BatchNorm2d(out_ch)
@@ -56,7 +71,7 @@ class ResidualBlock(nn.Module):
 
 
 class MammoNetV2(nn.Module):
-    def __init__(self, in_channels=1):
+    def __init__(self, in_channels=2):
         super().__init__()
         self.stem = nn.Sequential(
             nn.Conv2d(in_channels, 32, kernel_size=3, padding=1),
@@ -67,7 +82,6 @@ class MammoNetV2(nn.Module):
         self.res2 = ResidualBlock(64, 128)
         self.res3 = ResidualBlock(128, 256)
         self.res4 = ResidualBlock(256, 512)
-
         self.gap = nn.AdaptiveAvgPool2d(1)
         self.classifier = nn.Sequential(
             nn.Linear(512, 256),
@@ -84,7 +98,7 @@ class MammoNetV2(nn.Module):
         x = self.res4(x)
         x = self.gap(x)
         x = torch.flatten(x, 1)
-        return self.classifier(x)  # raw logit
+        return self.classifier(x)
 
 
 @st.cache_resource
@@ -93,7 +107,12 @@ def load_model_from_hf(repo_id: str, filename: str):
     model_path = hf_hub_download(repo_id=repo_id, filename=filename)
     model = MammoNetV2(in_channels=CHANNELS).to(DEVICE)
     state_dict = torch.load(model_path, map_location=DEVICE)
-    model.load_state_dict(state_dict)
+    
+    # Flexible state dict loading in case keys are wrapped in module.
+    if isinstance(state_dict, dict) and "state_dict" in state_dict:
+        state_dict = state_dict["state_dict"]
+        
+    model.load_state_dict(state_dict, strict=False)
     model.eval()
     return model
 
