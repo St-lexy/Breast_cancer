@@ -14,10 +14,6 @@ HOW TO RUN:
 WHAT IT DOES:
     - Automatically fetches weights from Hugging Face Hub (St0Lexy/breast_model).
     - Lets you upload a lesion crop image (required).
-    - Optionally lets you upload its corresponding ROI mask image, since the
-      trained model takes a 2-channel (crop + mask) input. If no mask is
-      uploaded, a blank mask channel is used instead - the same fallback
-      behaviour the training script uses for cases without a usable mask.
     - Runs the trained MammoNetV2 model and displays the predicted label
       (Benign / Malignant) with a confidence score.
 
@@ -41,7 +37,7 @@ REPO_ID = "St0Lexy/breast_model"
 FILENAME = "best_model.pt"
 
 IMG_SIZE = 224
-CHANNELS = 2
+CHANNELS = 1  # Fixed: Set to 1 channel to match the saved HF checkpoint
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 DECISION_THRESHOLD = 0.5252  # from the validation ROC curve (Youden's J)
 
@@ -71,7 +67,7 @@ class ResidualBlock(nn.Module):
 
 
 class MammoNetV2(nn.Module):
-    def __init__(self, in_channels=2):
+    def __init__(self, in_channels=1):
         super().__init__()
         self.stem = nn.Sequential(
             nn.Conv2d(in_channels, 32, kernel_size=3, padding=1),
@@ -107,31 +103,22 @@ def load_model_from_hf(repo_id: str, filename: str):
     model_path = hf_hub_download(repo_id=repo_id, filename=filename)
     model = MammoNetV2(in_channels=CHANNELS).to(DEVICE)
     state_dict = torch.load(model_path, map_location=DEVICE)
-    
-    # Flexible state dict loading in case keys are wrapped in module.
+
+    # Handle wrapped state dicts if present
     if isinstance(state_dict, dict) and "state_dict" in state_dict:
         state_dict = state_dict["state_dict"]
-        
-    model.load_state_dict(state_dict, strict=False)
+
+    model.load_state_dict(state_dict)
     model.eval()
     return model
 
 
-def preprocess(crop_pil, mask_pil):
-    """Turn a crop image (and optional mask image) into the 2-channel tensor
-    the model expects, matching the training script's preprocessing."""
+def preprocess(crop_pil):
+    """Turn a crop image into the 1-channel tensor expected by the model."""
     crop_img = crop_pil.convert("L")
     crop_img = TF.resize(crop_img, [IMG_SIZE, IMG_SIZE])
-    crop_t = TF.to_tensor(crop_img)
-
-    if mask_pil is not None:
-        mask_img = mask_pil.convert("L")
-        mask_img = TF.resize(mask_img, [IMG_SIZE, IMG_SIZE])
-        mask_t = TF.to_tensor(mask_img)
-    else:
-        mask_t = torch.zeros_like(crop_t)
-
-    image = torch.cat([crop_t, mask_t], dim=0).unsqueeze(0)  # (1, 2, H, W)
+    crop_t = TF.to_tensor(crop_img)  # Shape: (1, H, W)
+    image = crop_t.unsqueeze(0)       # Shape: (1, 1, H, W)
     return image.to(DEVICE)
 
 
@@ -146,10 +133,6 @@ st.markdown(
 This is a demonstration of **MammoNetV2**, a convolutional neural network trained
 **from scratch** (no pretrained weights) to classify breast mammography lesion
 crops as **Benign** or **Malignant**, developed as part of a final-year AI project.
-
-The model takes two aligned inputs: a zoomed-in lesion **crop** (the actual tissue),
-and its corresponding **ROI mask** (a shape outlining the lesion boundary) - the
-mask channel is optional here, since not every case has one available.
 
 **On the held-out test set, this model achieved 67% accuracy and an AUC of 0.72.**
 """
@@ -180,28 +163,15 @@ except Exception as e:
 # ----------------------------------------------------------------------------
 st.subheader("Upload a mammogram lesion crop")
 
-col1, col2 = st.columns(2)
-with col1:
-    crop_file = st.file_uploader("Lesion crop image (required)", type=["png", "jpg", "jpeg"])
-with col2:
-    mask_file = st.file_uploader("ROI mask image (optional)", type=["png", "jpg", "jpeg"])
+crop_file = st.file_uploader("Lesion crop image (required)", type=["png", "jpg", "jpeg"])
 
 if crop_file is not None:
     crop_pil = Image.open(crop_file)
-    mask_pil = Image.open(mask_file) if mask_file is not None else None
-
-    preview_col1, preview_col2 = st.columns(2)
-    with preview_col1:
-        st.image(crop_pil, caption="Lesion crop", use_container_width=True)
-    with preview_col2:
-        if mask_pil is not None:
-            st.image(mask_pil, caption="ROI mask", use_container_width=True)
-        else:
-            st.info("No mask uploaded - using a blank mask channel.")
+    st.image(crop_pil, caption="Lesion crop preview", width=350)
 
     if model_loaded and st.button("Classify", type="primary"):
         with st.spinner("Running MammoNetV2..."):
-            input_tensor = preprocess(crop_pil, mask_pil)
+            input_tensor = preprocess(crop_pil)
             with torch.no_grad():
                 logit = model(input_tensor)
                 probability = torch.sigmoid(logit).item()
